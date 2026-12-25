@@ -1,0 +1,7 @@
+{
+  "mode": "monitor",
+  "notify": true,
+  "allow_automation": false,
+  "allow": [],
+  "browsers": []
+}
