@@ -3,7 +3,9 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestSensitiveName(t *testing.T) {
@@ -50,4 +52,24 @@ func TestConfig(t *testing.T) {
 	if err != nil || len(c.Browsers) != len(builtinBrowsers) || c.Browsers[0].Exe[0] != "/x" {
 		t.Fatalf("override: %+v %v", c, err)
 	}
+}
+
+func TestEventLog(t *testing.T) {
+	l := newEventLog(t.TempDir())
+	now := time.Now()
+	l.add(event{Time: now, Exe: "/a", File: "f"})
+	l.add(event{Time: now.Add(time.Second), Exe: "/a", File: "f"})
+	l.add(event{Time: now.Add(2 * time.Minute), Exe: "/a", File: "f"})
+	b, err := os.ReadFile(l.path)
+	if err != nil || strings.Count(string(b), "\n") != 2 {
+		t.Fatalf("want 2 lines, got %q %v", b, err)
+	}
+	l.limit = 1
+	l.add(event{Time: now, Exe: "/b", File: "f"})
+	old, _ := os.ReadFile(l.path + ".1")
+	cur, _ := os.ReadFile(l.path)
+	if string(old) != string(b) || strings.Count(string(cur), "\n") != 1 {
+		t.Fatalf("rotation: %q %q", old, cur)
+	}
+	newEventLog("").add(event{}) // must not write anywhere
 }

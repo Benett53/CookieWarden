@@ -277,6 +277,8 @@ func start(config string) *daemon {
 	f, err := os.Create(d.log)
 	must(err)
 	d.cmd.Stdout, d.cmd.Stderr = f, f
+	must(os.MkdirAll("/var/log/cookiewarden", 0o755))
+	d.cmd.Env = append(os.Environ(), "LOGS_DIRECTORY=/var/log/cookiewarden")
 	must(d.cmd.Start())
 	for i := 0; i < 200; i++ {
 		if strings.Contains(d.text(), "INFO guarding") {
@@ -394,6 +396,8 @@ func guest() {
 		n := strings.Count(log, r.reason)
 		report(n >= r.min, "logged reason: "+r.reason, fmt.Sprintf("%d of %d\n%s", n, r.min, log))
 	}
+	events, _ := os.ReadFile("/var/log/cookiewarden/events.log")
+	report(strings.Contains(string(events), `"blocked":true`), "event log is written", string(events))
 	report(!strings.Contains(log, "could not be inspected") && !strings.Contains(log, "ERROR"), "no internal errors", log)
 
 	begin := time.Now()

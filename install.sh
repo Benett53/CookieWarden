@@ -8,6 +8,7 @@ dest=${DESTDIR:-}
 bin=$dest/usr/local/bin/cookiewarden
 unit=$dest/etc/systemd/system/cookiewarden.service
 conf=$dest/etc/cookiewarden/config.json
+logs=$dest/var/log/cookiewarden
 
 if [ -z "$dest" ] && [ "$(id -u)" -ne 0 ]; then
 	echo "root is required" >&2
@@ -16,8 +17,8 @@ fi
 
 if [ "${1:-}" = --uninstall ]; then
 	[ -n "$dest" ] || systemctl disable --now cookiewarden.service || true
-	rm -f "$bin" "$unit" "$conf"
-	rmdir "$(dirname "$conf")" 2>/dev/null || true
+	rm -f "$bin" "$unit" "$conf" "$logs/events.log" "$logs/events.log.1"
+	rmdir "$(dirname "$conf")" "$logs" 2>/dev/null || true
 	[ -n "$dest" ] || systemctl daemon-reload
 	echo "removed"
 	exit 0

@@ -40,8 +40,10 @@ Requires Go, systemd and a kernel with `CONFIG_FANOTIFY_ACCESS_PERMISSIONS`.
 ```bash
 CGO_ENABLED=0 go build -o cookiewarden .
 sudo ./install.sh
-journalctl -fu cookiewarden
+tail -F /var/log/cookiewarden/events.log
 ```
+
+Findings are written to the journal and to `/var/log/cookiewarden/events.log` (JSON lines, at most about 2 MB, repeated entries once per minute). The file is readable by all local users.
 
 The installed configuration starts in `monitor` mode, which only logs. When the log shows no unexpected entries, set `"mode": "enforce"` in `/etc/cookiewarden/config.json` and restart the service. Remove with `sudo ./install.sh --uninstall`.
 

@@ -18,6 +18,7 @@ type guard struct {
 	fan, ino int
 	rescan   chan struct{}
 	notifier *notifier
+	events   *eventLog
 
 	scanMu sync.Mutex
 	mu     sync.Mutex
@@ -37,7 +38,8 @@ func newGuard(cfg *Config) (*guard, error) {
 		return nil, fmt.Errorf("inotify_init: %w", err)
 	}
 	return &guard{cfg: cfg, fan: fan, ino: in, rescan: make(chan struct{}, 1), notifier: newNotifier(cfg.Notify),
-		files: map[fileID]*store{}, dirs: map[fileID]trackedDir{}}, nil
+		events: newEventLog(os.Getenv("LOGS_DIRECTORY")),
+		files:  map[fileID]*store{}, dirs: map[fileID]trackedDir{}}, nil
 }
 
 func fdPath(fd int) string { return fmt.Sprintf("/proc/self/fd/%d", fd) }
@@ -173,6 +175,7 @@ func (g *guard) handle(fd, pid int) {
 	exe, _ := os.Readlink(procPath(pid, "exe"))
 	file, _ := os.Readlink(fdPath(fd))
 	slog.Warn("foreign access", "blocked", enforce, "browser", s.browser.Name, "exe", exe, "pid", pid, "file", file, "reason", reason)
+	go g.events.add(event{time.Now(), enforce, s.browser.Name, exe, pid, file, reason})
 	go g.notifier.send(s.owner, s.browser.Name, exe, reason, enforce)
 }
 
