@@ -35,7 +35,21 @@ Binary and profile paths follow common distribution packages. `cookiewarden chec
 
 ## Install
 
-Requires Go, systemd and a kernel with `CONFIG_FANOTIFY_ACCESS_PERMISSIONS`.
+Requires systemd and a Linux kernel with `CONFIG_FANOTIFY_ACCESS_PERMISSIONS`. Desktop notifications use `notify-send`.
+
+Download the [Linux x86_64 installer and its SHA-256 file](https://github.com/Benett53/CookieWarden/releases/latest) into the same directory. Run these commands there to install or update the service:
+
+```bash
+sha256sum -c cookiewarden-0.1.0-linux-x86_64.run.sha256
+sudo bash cookiewarden-0.1.0-linux-x86_64.run
+cookiewarden status
+```
+
+To remove the service, configuration and event logs, run `sudo bash cookiewarden-0.1.0-linux-x86_64.run --uninstall`.
+
+### Build from source
+
+Building locally requires Go.
 
 ```bash
 CGO_ENABLED=0 go build -o cookiewarden .
@@ -46,7 +60,7 @@ tail -F /var/log/cookiewarden/events.log
 
 Findings are written to the journal and to `/var/log/cookiewarden/events.log` (JSON lines, at most about 2 MB, repeated entries once per minute). The file is readable by all local users.
 
-The installed configuration starts in `monitor` mode, which only logs. When the log shows no unexpected entries, set `"mode": "enforce"` in `/etc/cookiewarden/config.json` and restart the service. Remove with `sudo ./install.sh --uninstall`.
+The installed configuration starts in `monitor` mode, which only logs. When the log shows no unexpected entries, set `"mode": "enforce"` in `/etc/cookiewarden/config.json` and restart the service. For a source installation, remove with `sudo ./install.sh --uninstall`.
 
 ## Service status
 
@@ -65,6 +79,10 @@ When upgrading, run the installer again to update both the binary and the system
 | `allow_automation` | Accept remote-controlled browsers |
 | `allow` | Additional root-owned binaries that may read all stores, e.g. a backup tool. Do not list interpreters or tools like `cp`. |
 | `browsers` | Additional browsers: `name`, `kind` (`firefox` or `chromium`), `exe`, `roots` (relative to the home directory) |
+
+## Release build
+
+Run `packaging/release.sh` on Linux x86_64 with Go, GNU tar and gzip. The installer and checksum are written to `dist/`. Run `test/installer.sh dist/cookiewarden-0.1.0-linux-x86_64.run fced793` to test a staged installation, upgrade from the prototype, VM checks and removal.
 
 ## Tests
 

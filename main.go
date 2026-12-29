@@ -9,7 +9,7 @@ import (
 	"os"
 )
 
-var version = "0.1.0-dev"
+var version = "0.1.0"
 
 const usage = `usage: cookiewarden <command> [-config file]
 

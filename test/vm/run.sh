@@ -7,7 +7,11 @@ kernel=${KERNEL:-/usr/lib/modules/$(uname -r)/vmlinuz}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/root"
-CGO_ENABLED=0 go build -o "$work/root/cookiewarden" .
+if [[ -n ${COOKIEWARDEN_BINARY:-} ]]; then
+	install -m755 "$COOKIEWARDEN_BINARY" "$work/root/cookiewarden"
+else
+	CGO_ENABLED=0 go build -o "$work/root/cookiewarden" .
+fi
 CGO_ENABLED=0 go build -o "$work/root/init" ./test/vm
 (cd "$work/root" && find . | cpio -o -H newc --quiet | gzip -1) >"$work/initrd"
 truncate -s 256M "$work/home.img"
