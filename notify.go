@@ -12,15 +12,20 @@ import (
 	"time"
 )
 
-// notifier shows desktop notifications, at most one per program every 30 seconds.
+type notificationKey struct {
+	uid uint32
+	exe string
+}
+
+// Limit desktop notifications per user and program.
 type notifier struct {
 	bin  string
 	mu   sync.Mutex
-	last map[string]time.Time
+	last map[notificationKey]time.Time
 }
 
 func newNotifier(enabled bool) *notifier {
-	n := &notifier{last: map[string]time.Time{}}
+	n := &notifier{last: map[notificationKey]time.Time{}}
 	if enabled {
 		n.bin, _ = exec.LookPath("notify-send")
 	}
@@ -31,19 +36,7 @@ func (n *notifier) send(u account, browser, exe, reason string, blocked bool) {
 	if n.bin == "" {
 		return
 	}
-	n.mu.Lock()
-	now := time.Now()
-	for k, t := range n.last {
-		if now.Sub(t) > 30*time.Second {
-			delete(n.last, k)
-		}
-	}
-	_, recent := n.last[exe]
-	if !recent {
-		n.last[exe] = now
-	}
-	n.mu.Unlock()
-	if recent {
+	if n.recent(u.uid, exe, time.Now()) {
 		return
 	}
 	bus := fmt.Sprintf("/run/user/%d/bus", u.uid)
@@ -62,4 +55,20 @@ func (n *notifier) send(u account, browser, exe, reason string, blocked bool) {
 	cmd.Dir = "/"
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: u.uid, Gid: u.gid}}
 	_ = cmd.Run()
+}
+
+func (n *notifier) recent(uid uint32, exe string, now time.Time) bool {
+	n.mu.Lock()
+	key := notificationKey{uid, exe}
+	for k, t := range n.last {
+		if now.Sub(t) > 30*time.Second {
+			delete(n.last, k)
+		}
+	}
+	_, recent := n.last[key]
+	if !recent {
+		n.last[key] = now
+	}
+	n.mu.Unlock()
+	return recent
 }

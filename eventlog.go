@@ -58,7 +58,6 @@ func (l *eventLog) add(e event) {
 	if _, recent := l.last[key]; recent {
 		return
 	}
-	l.last[key] = e.Time
 	if st, err := os.Stat(l.path); err == nil && st.Size() >= l.limit {
 		if err := os.Rename(l.path, l.path+".1"); err != nil {
 			slog.Error("event log rotation failed", "err", err)
@@ -72,5 +71,7 @@ func (l *eventLog) add(e event) {
 	defer f.Close()
 	if _, err := f.Write(append(line, '\n')); err != nil {
 		slog.Error("event log is not writable", "err", err)
+		return
 	}
+	l.last[key] = e.Time
 }

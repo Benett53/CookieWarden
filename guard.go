@@ -21,6 +21,8 @@ type guard struct {
 	events   *eventLog
 
 	scanMu sync.Mutex
+	last   scanStats
+	mark   func(int, uint64) error
 	mu     sync.Mutex
 	files  map[fileID]*store
 	dirs   map[fileID]trackedDir
@@ -38,39 +40,60 @@ func newGuard(cfg *Config) (*guard, error) {
 		return nil, fmt.Errorf("inotify_init: %w", err)
 	}
 	return &guard{cfg: cfg, fan: fan, ino: in, rescan: make(chan struct{}, 1), notifier: newNotifier(cfg.Notify),
+		mark: func(fd int, mask uint64) error {
+			return unix.FanotifyMark(fan, unix.FAN_MARK_ADD, mask, unix.AT_FDCWD, fdPath(fd))
+		},
 		events: newEventLog(os.Getenv("LOGS_DIRECTORY")),
 		files:  map[fileID]*store{}, dirs: map[fileID]trackedDir{}}, nil
 }
 
 func fdPath(fd int) string { return fmt.Sprintf("/proc/self/fd/%d", fd) }
 
-func (g *guard) dir(fd int, path string, id fileID, d trackedDir) {
-	g.mu.Lock()
-	_, known := g.dirs[id]
-	g.dirs[id] = d
-	g.mu.Unlock()
-	if known {
-		return
+// Keep lookup metadata even if a mark fails. A parent directory may still
+// deliver permission events. Refresh marks independently on every scan.
+type markScan struct {
+	*guard
+	seen  map[fileID]struct{}
+	stats scanStats
+}
+
+func (m *markScan) dir(fd int, path string, id fileID, d trackedDir) {
+	m.mu.Lock()
+	m.dirs[id] = d
+	m.mu.Unlock()
+	if m.record(fd, path, id, unix.FAN_OPEN_PERM|unix.FAN_EVENT_ON_CHILD) {
+		m.stats.dirs++
 	}
-	if err := unix.FanotifyMark(g.fan, unix.FAN_MARK_ADD, unix.FAN_OPEN_PERM|unix.FAN_EVENT_ON_CHILD, unix.AT_FDCWD, fdPath(fd)); err != nil {
-		slog.Error("directory is not guarded", "path", path, "err", err)
-	}
-	if _, err := unix.InotifyAddWatch(g.ino, fdPath(fd), unix.IN_CREATE|unix.IN_MOVED_TO|unix.IN_ONLYDIR); err != nil {
+	if _, err := unix.InotifyAddWatch(m.ino, fdPath(fd), unix.IN_CREATE|unix.IN_MOVED_TO|unix.IN_ONLYDIR); err != nil {
 		slog.Warn("directory changes are only picked up periodically", "path", path, "err", err)
 	}
 }
 
-func (g *guard) file(fd int, path string, id fileID, s *store) {
+func (m *markScan) file(fd int, path string, id fileID, s *store) {
+	m.remember(id, s)
+	if m.record(fd, path, id, unix.FAN_OPEN_PERM) {
+		m.stats.files++
+	}
+}
+
+// FAN_MARK_ADD is idempotent. Count each inode once, including hard links.
+func (m *markScan) record(fd int, path string, id fileID, mask uint64) bool {
+	if _, seen := m.seen[id]; seen {
+		return false
+	}
+	err := m.mark(fd, mask)
+	m.seen[id] = struct{}{}
+	if err != nil {
+		m.stats.failed++
+		slog.Error("mark failed", "path", path, "err", err)
+	}
+	return err == nil
+}
+
+func (g *guard) remember(id fileID, s *store) {
 	g.mu.Lock()
-	_, known := g.files[id]
 	g.files[id] = s
 	g.mu.Unlock()
-	if known {
-		return
-	}
-	if err := unix.FanotifyMark(g.fan, unix.FAN_MARK_ADD, unix.FAN_OPEN_PERM, unix.AT_FDCWD, fdPath(fd)); err != nil {
-		slog.Error("file is not guarded", "path", path, "err", err)
-	}
 }
 
 func (g *guard) scan() {
@@ -81,13 +104,18 @@ func (g *guard) scan() {
 		slog.Error("cannot read accounts", "err", err)
 		return
 	}
-	scan(g.cfg.Browsers, users, g)
+	m := &markScan{guard: g, seen: make(map[fileID]struct{})}
+	scan(g.cfg.Browsers, users, m)
+	m.stats.finished = time.Now()
+	g.mu.Lock()
+	g.last = m.stats
+	g.mu.Unlock()
 }
 
-func (g *guard) count() (files, dirs int) {
+func (g *guard) snapshot() scanStats {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return len(g.files), len(g.dirs)
+	return g.last
 }
 
 // scanLoop picks up new profiles and replaced files.
@@ -210,7 +238,10 @@ func (g *guard) lookup(fd int) *store {
 			if st.Uid != d.store.owner.uid || (!d.all && !sensitiveName(d.store.browser.Kind, filepath.Base(path))) {
 				return nil
 			}
-			g.file(fd, path, id, d.store)
+			g.remember(id, d.store)
+			if err := g.mark(fd, unix.FAN_OPEN_PERM); err != nil {
+				slog.Error("file mark failed", "path", path, "err", err)
+			}
 			return d.store
 		}
 	}

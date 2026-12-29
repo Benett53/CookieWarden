@@ -40,12 +40,21 @@ Requires Go, systemd and a kernel with `CONFIG_FANOTIFY_ACCESS_PERMISSIONS`.
 ```bash
 CGO_ENABLED=0 go build -o cookiewarden .
 sudo ./install.sh
+cookiewarden status
 tail -F /var/log/cookiewarden/events.log
 ```
 
 Findings are written to the journal and to `/var/log/cookiewarden/events.log` (JSON lines, at most about 2 MB, repeated entries once per minute). The file is readable by all local users.
 
 The installed configuration starts in `monitor` mode, which only logs. When the log shows no unexpected entries, set `"mode": "enforce"` in `/etc/cookiewarden/config.json` and restart the service. Remove with `sudo ./install.sh --uninstall`.
+
+## Service status
+
+`cookiewarden status` queries the running daemon through `/run/cookiewarden/status.sock`. All local users can read the mode, scan age and aggregate counts. No profile paths or user IDs are returned. The command exits with an error if the daemon cannot be reached.
+
+File and directory counts include successful fanotify marks from the last completed scan, counted once per inode. Failed marks are reported separately and retried on the next scan if the entry is still present. Zero failures does not guarantee that every profile was discovered. In monitor mode the marks only trigger logging.
+
+When upgrading, run the installer again to update both the binary and the systemd unit. The unit creates the runtime directory for the socket. An existing configuration is preserved.
 
 ## Configuration
 

@@ -73,3 +73,47 @@ func TestEventLog(t *testing.T) {
 	}
 	newEventLog("").add(event{}) // must not write anywhere
 }
+
+func TestEventLogRetry(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "logs")
+	l := newEventLog(dir)
+	e := event{Time: time.Now(), Exe: "/a", File: "f"}
+	l.add(e)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.Time = e.Time.Add(time.Second)
+	l.add(e)
+	b, err := os.ReadFile(l.path)
+	if err != nil || strings.Count(string(b), "\n") != 1 {
+		t.Fatalf("retry: %q %v", b, err)
+	}
+}
+
+func TestNotificationUsers(t *testing.T) {
+	n := newNotifier(false)
+	now := time.Now()
+	if n.recent(1000, "/a", now) || n.recent(1001, "/a", now) || n.recent(1000, "/b", now) || !n.recent(1000, "/a", now) || n.recent(1000, "/a", now.Add(31*time.Second)) {
+		t.Fatal("expected a separate 30 second window per user and executable")
+	}
+}
+
+func TestMarkRetry(t *testing.T) {
+	calls := 0
+	g := &guard{files: map[fileID]*store{}, dirs: map[fileID]trackedDir{}, ino: -1, mark: func(fd int, mask uint64) error {
+		calls++
+		if calls <= 2 {
+			return os.ErrPermission
+		}
+		return nil
+	}}
+	for i := 0; i < 2; i++ {
+		m := &markScan{guard: g, seen: make(map[fileID]struct{})}
+		m.dir(-1, "profile", fileID{1, 1}, trackedDir{})
+		m.file(-1, "cookies.sqlite", fileID{1, 2}, &store{})
+		m.file(-1, "link", fileID{1, 2}, &store{})
+		if m.stats.files != i || m.stats.dirs != i || m.stats.failed != 2-2*i || calls != 2*(i+1) {
+			t.Fatalf("scan %d: %+v, calls %d", i, m.stats, calls)
+		}
+	}
+}

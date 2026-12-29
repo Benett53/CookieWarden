@@ -15,6 +15,7 @@ const usage = `usage: cookiewarden <command> [-config file]
 
   run      guard browser stores (root)
   check    list the stores that would be guarded
+  status   query the running daemon
   version  print the version
 `
 
@@ -32,6 +33,8 @@ func main() {
 		err = run(*path)
 	case "check":
 		err = check(*path)
+	case "status":
+		err = showStatus(statusPath, os.Stdout)
 	case "version":
 		fmt.Println(version)
 	default:
@@ -59,8 +62,14 @@ func run(path string) error {
 	g.scan()
 	go g.inotifyLoop()
 	go g.scanLoop()
-	files, dirs := g.count()
-	slog.Info("guarding", "mode", cfg.Mode, "files", files, "directories", dirs)
+	listener, err := g.listenStatus(statusPath)
+	if err != nil {
+		slog.Warn("status unavailable", "err", err)
+	} else {
+		defer listener.Close()
+	}
+	stats := g.snapshot()
+	slog.Info("guarding", "mode", cfg.Mode, "files", stats.files, "directories", stats.dirs, "failed_marks", stats.failed)
 	if s := os.Getenv("NOTIFY_SOCKET"); s != "" {
 		if c, err := net.Dial("unixgram", s); err == nil {
 			c.Write([]byte("READY=1"))

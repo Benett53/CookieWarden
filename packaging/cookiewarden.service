@@ -15,6 +15,7 @@ CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_SETUI
 NoNewPrivileges=yes
 ProtectSystem=strict
 LogsDirectory=cookiewarden
+RuntimeDirectory=cookiewarden
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 PrivateTmp=yes

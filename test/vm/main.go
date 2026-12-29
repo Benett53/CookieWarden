@@ -270,7 +270,23 @@ type daemon struct {
 	log string
 }
 
+func checkStatus(mode string) {
+	out, err := command(false, "/cookiewarden", "status").CombinedOutput()
+	text := string(out)
+	if mode == "" {
+		report(err != nil && strings.Contains(text, "unavailable"), "status after daemon exit", text)
+		return
+	}
+	ok := err == nil && strings.Contains(text, "Mode          "+mode+"\n") && strings.Contains(text, "Failed marks  0\n") && !strings.Contains(text, home)
+	if mode == "enforce" {
+		ok = ok && strings.Contains(text, "Guarded files 5\n")
+	}
+	report(ok, "status as regular user: "+mode, text)
+}
+
 func start(config string) *daemon {
+	must(os.MkdirAll("/run/cookiewarden", 0o755))
+	os.Remove("/run/cookiewarden/status.sock") // emulate systemd runtime directory cleanup
 	must(os.MkdirAll("/etc/cookiewarden", 0o755))
 	must(os.WriteFile("/etc/cookiewarden/config.json", []byte(config), 0o644))
 	d := &daemon{exec.Command("/init", "daemon"), "/tmp/daemon.log"}
@@ -331,6 +347,7 @@ func guest() {
 
 	fmt.Println("== enforce")
 	d := start(`{"notify": false}`)
+	checkStatus("enforce")
 	expect("browser reads its cookies", true, browser("read", cookies))
 	expect("browser reads its logins", true, browser("read", profile+"/logins.json"))
 	expect("browser helper process", true, browser("child", cookies))
@@ -415,8 +432,10 @@ func guest() {
 	fmt.Println("== after the daemon was killed (documented limit: access is open)")
 	expect("foreign program reads cookies", true, attack("read", cookies))
 
+	checkStatus("")
 	fmt.Println("== monitor")
 	d = start(`{"notify": false, "mode": "monitor"}`)
+	checkStatus("monitor")
 	expect("foreign program reads cookies", true, attack("read", cookies))
 	report(strings.Contains(d.text(), "blocked=false"), "access is logged", d.text())
 	d.stop()
